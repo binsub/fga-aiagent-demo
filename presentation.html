@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Securing AI Agents with Auth0 FGA</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800;900&family=Fira+Code:wght@400;600&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #0f1729;
+      --surface: #1a2540;
+      --surface2:#22305a;
+      --border:  #2a3a5c;
+      --primary: #2563eb;
+      --accent:  #38bdf8;
+      --green:   #22c55e;
+      --red:     #ef4444;
+      --yellow:  #f59e0b;
+      --text:    #f1f5f9;
+      --muted:   #94a3b8;
+    }
+
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg);
+      font-family: 'Inter', sans-serif;
+      color: var(--text);
+    }
+
+    /* ── Progress bar ── */
+    #progress-bar {
+      position: fixed; top: 0; left: 0; height: 3px;
+      background: linear-gradient(90deg, var(--primary), var(--accent));
+      transition: width .4s ease; z-index: 100;
+    }
+
+    /* ── Slides ── */
+    #deck { width: 100%; height: 100%; position: relative; }
+
+    .slide {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      justify-content: center; align-items: center;
+      padding: 60px 80px;
+      opacity: 0; pointer-events: none;
+      transition: opacity .5s ease, transform .5s ease;
+      transform: translateX(40px);
+      text-align: center;
+    }
+
+    .slide.active {
+      opacity: 1; pointer-events: all;
+      transform: translateX(0);
+    }
+
+    .slide.exit {
+      opacity: 0; transform: translateX(-40px);
+    }
+
+    /* ── Slide counter ── */
+    #counter {
+      position: fixed; bottom: 24px; right: 32px;
+      font-size: 13px; font-weight: 600; color: var(--muted);
+      font-family: 'Fira Code', monospace; z-index: 100;
+    }
+
+    /* ── Nav hints ── */
+    #nav-hint {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      font-size: 12px; color: var(--muted); z-index: 100;
+      display: flex; gap: 18px; align-items: center;
+    }
+    .nav-key {
+      border: 1px solid var(--border); border-radius: 4px;
+      padding: 2px 8px; font-family: 'Fira Code', monospace; font-size: 11px;
+    }
+
+    /* ── Typography ── */
+    .kicker {
+      font-size: 12px; font-weight: 700; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 16px;
+    }
+
+    h1 {
+      font-size: 56px; font-weight: 900; line-height: 1.1;
+      background: linear-gradient(135deg, #fff 40%, var(--accent));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 20px;
+    }
+
+    h2 {
+      font-size: 40px; font-weight: 800; line-height: 1.15;
+      background: linear-gradient(135deg, #fff 40%, var(--accent));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 24px;
+    }
+
+    .subtitle {
+      font-size: 20px; color: var(--muted); font-weight: 400; max-width: 640px;
+      line-height: 1.6;
+    }
+
+    .lead {
+      font-size: 22px; color: var(--muted); max-width: 700px;
+      line-height: 1.7; margin-bottom: 32px;
+    }
+
+    /* ── Bullet list ── */
+    .bullets { list-style: none; text-align: left; max-width: 760px; width: 100%; }
+    .bullets li {
+      font-size: 20px; padding: 10px 0 10px 36px; position: relative;
+      color: var(--text); line-height: 1.5; border-bottom: 1px solid var(--border);
+      opacity: 0; transform: translateY(12px);
+      transition: opacity .4s ease, transform .4s ease;
+    }
+    .bullets li:last-child { border-bottom: none; }
+    .bullets li.show { opacity: 1; transform: translateY(0); }
+    .bullets li::before {
+      content: "→"; position: absolute; left: 0;
+      color: var(--accent); font-weight: 700;
+    }
+    .bullets li .sub {
+      display: block; font-size: 15px; color: var(--muted); margin-top: 4px;
+    }
+
+    /* ── Diagrams ── */
+    .flow {
+      display: flex; align-items: center; gap: 0;
+      flex-wrap: wrap; justify-content: center;
+      max-width: 900px; margin: 28px auto 0;
+    }
+
+    .flow-box {
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 10px; padding: 14px 20px;
+      font-size: 14px; font-weight: 600;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      min-width: 110px;
+      opacity: 0; transform: translateY(10px);
+      transition: opacity .4s ease, transform .4s ease;
+    }
+    .flow-box.show { opacity: 1; transform: translateY(0); }
+    .flow-box .icon { font-size: 26px; }
+    .flow-box.blue  { border-color: var(--primary); background: rgba(37,99,235,.12); }
+    .flow-box.green { border-color: var(--green);   background: rgba(34,197,94,.1); }
+    .flow-box.red   { border-color: var(--red);     background: rgba(239,68,68,.1); }
+    .flow-box.yellow{ border-color: var(--yellow);  background: rgba(245,158,11,.1); }
+    .flow-box.accent{ border-color: var(--accent);  background: rgba(56,189,248,.1); }
+
+    .arrow {
+      font-size: 22px; color: var(--muted); padding: 0 4px;
+      opacity: 0; transition: opacity .4s ease;
+    }
+    .arrow.show { opacity: 1; }
+
+    /* ── Cards ── */
+    .cards {
+      display: flex; gap: 16px; flex-wrap: wrap;
+      justify-content: center; max-width: 900px; margin-top: 24px;
+    }
+    .card {
+      background: var(--surface); border: 1.5px solid var(--border);
+      border-radius: 12px; padding: 22px 24px; flex: 1; min-width: 200px;
+      text-align: left;
+      opacity: 0; transform: translateY(12px);
+      transition: opacity .4s ease, transform .4s ease;
+    }
+    .card.show { opacity: 1; transform: translateY(0); }
+    .card-icon { font-size: 28px; margin-bottom: 10px; }
+    .card-title { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+    .card-body  { font-size: 13px; color: var(--muted); line-height: 1.55; }
+    .card.blue  { border-color: var(--primary); }
+    .card.green { border-color: var(--green); }
+    .card.red   { border-color: var(--red); }
+    .card.yellow{ border-color: var(--yellow); }
+    .card.accent{ border-color: var(--accent); }
+
+    /* ── Code block ── */
+    .code-block {
+      background: #0a0f1e; border: 1px solid var(--border);
+      border-radius: 10px; padding: 20px 24px; text-align: left;
+      font-family: 'Fira Code', monospace; font-size: 14px;
+      color: #e2e8f0; max-width: 700px; width: 100%;
+      margin-top: 20px; line-height: 1.7;
+      opacity: 0; transform: translateY(10px);
+      transition: opacity .4s ease, transform .4s ease;
+    }
+    .code-block.show { opacity: 1; transform: translateY(0); }
+    .code-block .kw  { color: var(--accent); }
+    .code-block .val { color: #a5f3fc; }
+    .code-block .cm  { color: #475569; }
+
+    /* ── Big quote ── */
+    .big-quote {
+      font-size: 28px; font-weight: 700; font-style: italic;
+      max-width: 720px; line-height: 1.5;
+      color: var(--text);
+      border-left: 4px solid var(--accent); padding-left: 24px; text-align: left;
+      opacity: 0; transform: translateY(12px);
+      transition: opacity .4s ease, transform .4s ease;
+    }
+    .big-quote.show { opacity: 1; transform: translateY(0); }
+
+    /* ── Tag pills ── */
+    .pill {
+      display: inline-block; font-size: 12px; font-weight: 700;
+      padding: 4px 12px; border-radius: 99px; letter-spacing: .5px;
+      text-transform: uppercase;
+    }
+    .pill-green  { background: rgba(34,197,94,.15);  color: var(--green); }
+    .pill-red    { background: rgba(239,68,68,.15);   color: var(--red); }
+    .pill-yellow { background: rgba(245,158,11,.15);  color: var(--yellow); }
+    .pill-blue   { background: rgba(37,99,235,.2);    color: #93c5fd; }
+
+    /* ── Divider ── */
+    .divider {
+      width: 60px; height: 3px; border-radius: 2px;
+      background: linear-gradient(90deg, var(--primary), var(--accent));
+      margin: 16px auto 28px;
+    }
+
+    /* ── Title slide ── */
+    #slide-1 { background: radial-gradient(ellipse at 60% 40%, #1a2f6e 0%, var(--bg) 70%); }
+    #slide-1 h1 { font-size: 52px; }
+
+    /* ── Last slide ── */
+    #slide-10 { background: radial-gradient(ellipse at 50% 50%, #1a2f6e 0%, var(--bg) 70%); }
+
+    /* vertical layout helper */
+    .v { display: flex; flex-direction: column; align-items: center; width: 100%; }
+
+    /* grid */
+    .grid2 {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+      max-width: 880px; width: 100%; margin-top: 24px;
+    }
+
+    .badge-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 12px; }
+
+    /* step numbers */
+    .step-num {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--primary); color: #fff;
+      font-size: 13px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-row {
+      display: flex; align-items: flex-start; gap: 14px; text-align: left;
+      max-width: 680px; width: 100%;
+      opacity: 0; transform: translateY(10px);
+      transition: opacity .4s ease, transform .4s ease;
+      margin-bottom: 14px;
+    }
+    .step-row.show { opacity: 1; transform: translateY(0); }
+    .step-text { font-size: 18px; line-height: 1.5; }
+    .step-sub  { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  </style>
+</head>
+<body>
+
+<div id="progress-bar"></div>
+<div id="counter"></div>
+<div id="nav-hint">
+  <span><span class="nav-key">←</span> prev</span>
+  <span><span class="nav-key">→</span> next</span>
+  <span><span class="nav-key">Space</span> reveal</span>
+</div>
+
+<div id="deck">
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 1 -->
+  <div class="slide" id="slide-1">
+    <div class="kicker">Auth0 for AI Agents · 2026</div>
+    <h1>Securing AI Agents<br/>with Auth0 FGA</h1>
+    <div class="divider"></div>
+    <p class="subtitle">
+      Why your AI knowing too much is a bigger problem<br/>than it not knowing enough
+    </p>
+    <div class="badge-row" style="margin-top:36px">
+      <span class="pill pill-blue">RAG</span>
+      <span class="pill pill-blue">Fine-Grained Authorization</span>
+      <span class="pill pill-blue">Gemini · ChromaDB · FastAPI</span>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 2 -->
+  <div class="slide" id="slide-2">
+    <div class="kicker">The New Reality</div>
+    <h2>The World Has Changed 🌍</h2>
+    <div class="divider"></div>
+
+    <div class="flow" id="s2-flow">
+      <div class="flow-box blue" id="s2-b1"><span class="icon">👤</span>User</div>
+      <div class="arrow" id="s2-a1">→</div>
+      <div class="flow-box yellow" id="s2-b2"><span class="icon">🤖</span>AI Agent</div>
+      <div class="arrow" id="s2-a2">→</div>
+      <div class="flow-box red" id="s2-b3"><span class="icon">🗄️</span>ALL Company Data</div>
+    </div>
+
+    <ul class="bullets" style="margin-top:32px" id="s2-bullets">
+      <li>AI agents no longer just chat — they <strong>read, reason, and act</strong> on your data</li>
+      <li>A single query can pull from finance, HR, legal, and engineering docs simultaneously
+        <span class="sub">Vector search doesn't care about your org chart</span>
+      </li>
+      <li>❓ What happens when the AI knows things <strong>the user shouldn't?</strong></li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 3 -->
+  <div class="slide" id="slide-3">
+    <div class="kicker">Foundation</div>
+    <h2>What is RAG? 📄</h2>
+    <div class="divider"></div>
+    <p class="lead">Retrieval Augmented Generation — your AI answers from <strong>your data</strong>, not the internet</p>
+
+    <div class="step-row" id="s3-s1">
+      <div class="step-num">1</div>
+      <div>
+        <div class="step-text">👤 User asks a question</div>
+        <div class="step-sub">"What is our employee count?"</div>
+      </div>
+    </div>
+    <div class="step-row" id="s3-s2">
+      <div class="step-num">2</div>
+      <div>
+        <div class="step-text">🔍 Vector database finds semantically similar documents</div>
+        <div class="step-sub">Not keyword search — it understands meaning</div>
+      </div>
+    </div>
+    <div class="step-row" id="s3-s3">
+      <div class="step-num">3</div>
+      <div>
+        <div class="step-text">📄 Matching documents sent to the LLM as context</div>
+        <div class="step-sub">The AI reads these like a student reading notes before an exam</div>
+      </div>
+    </div>
+    <div class="step-row" id="s3-s4">
+      <div class="step-num">4</div>
+      <div>
+        <div class="step-text">✅ LLM answers using <em>only</em> those documents</div>
+        <div class="step-sub">Grounded, accurate, cite-able</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 4 -->
+  <div class="slide" id="slide-4">
+    <div class="kicker">The Problem</div>
+    <h2>RAG Has No Doors 🚪</h2>
+    <div class="divider"></div>
+
+    <div class="flow" style="margin-bottom:28px">
+      <div class="flow-box blue show"><span class="icon">👷</span>Junior<br/>Employee</div>
+      <div class="arrow show">→</div>
+      <div class="flow-box yellow show"><span class="icon">🤖</span>AI Agent</div>
+      <div class="arrow show">→</div>
+      <div class="flow-box accent show"><span class="icon">🔍</span>Vector<br/>Search</div>
+      <div class="arrow show">→</div>
+      <div class="flow-box red show"><span class="icon">💰</span>Financial<br/>Report</div>
+      <div class="arrow show">→</div>
+      <div class="flow-box red show"><span class="icon">😱</span>Confidential<br/>Answer</div>
+    </div>
+
+    <ul class="bullets" id="s4-bullets">
+      <li>Without access control, RAG is a library with <strong>no restricted section</strong></li>
+      <li>❌ "What was our Q4 revenue?" → AI finds the board-level financial report → answers with exact figures</li>
+      <li>The AI doesn't know it shouldn't know this — <strong>it has no concept of permissions</strong></li>
+      <li>🔒 The data IS protected at rest — but RAG bypasses those protections entirely</li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 5 -->
+  <div class="slide" id="slide-5">
+    <div class="kicker">The Old Way</div>
+    <h2>Traditional RBAC 🏛️</h2>
+    <div class="divider"></div>
+    <p class="lead">Role-Based Access Control — assign roles, roles get permissions. Simple.</p>
+
+    <div class="cards" id="s5-cards">
+      <div class="card red" id="s5-c1">
+        <div class="card-icon">👑</div>
+        <div class="card-title">Admin</div>
+        <div class="card-body">Full access to all systems and data</div>
+      </div>
+      <div class="card yellow" id="s5-c2">
+        <div class="card-icon">👔</div>
+        <div class="card-title">Manager</div>
+        <div class="card-body">Access to team data and reports</div>
+      </div>
+      <div class="card blue" id="s5-c3">
+        <div class="card-icon">👷</div>
+        <div class="card-title">Employee</div>
+        <div class="card-body">Access to general company info only</div>
+      </div>
+    </div>
+
+    <ul class="bullets" style="margin-top:28px" id="s5-bullets">
+      <li>✅ Works perfectly for: <strong>"Can this user open the HR module?"</strong></li>
+      <li>✅ Simple to implement, easy to audit, widely understood</li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 6 -->
+  <div class="slide" id="slide-6">
+    <div class="kicker">The Gap</div>
+    <h2>Why RBAC Breaks for AI 🔨</h2>
+    <div class="divider"></div>
+
+    <ul class="bullets" id="s6-bullets">
+      <li>RBAC answers: <em>"Can this user access the system?"</em>
+        <span class="sub">But RAG needs: "Can this user read <strong>this specific document</strong>?"</span>
+      </li>
+      <li>❌ Documents don't map neatly to roles
+        <span class="sub">A "Manager" might be allowed some confidential docs but not others</span>
+      </li>
+      <li>❌ RAG retrieves <strong>multiple mixed documents</strong> per query — each needs individual evaluation</li>
+      <li>❌ Same user, same role, different query → should see different documents
+        <span class="sub">Context matters. RBAC has no concept of context.</span>
+      </li>
+      <li>🔨 RBAC is a blunt hammer trying to do a scalpel's job</li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 7 -->
+  <div class="slide" id="slide-7">
+    <div class="kicker">The Solution</div>
+    <h2>Fine-Grained Authorization 🔬</h2>
+    <div class="divider"></div>
+
+    <div class="big-quote" id="s7-q">
+      "Google Drive doesn't ask what role you have.<br/>
+       It asks: does this person have access to <em>this file</em>?"
+    </div>
+
+    <ul class="bullets" style="margin-top:28px" id="s7-bullets">
+      <li>Auth0 FGA is built on <strong>Google Zanzibar</strong> — the system powering Google Drive, YouTube, Maps</li>
+      <li>Permissions at the <strong>individual object level</strong>, not the system level
+        <span class="sub">user:alice  →  can_read  →  document:financial-report-q4</span>
+      </li>
+      <li>Relationship tuples — express any permission as a simple triple</li>
+      <li>⚡ Evaluates thousands of permission checks per second — <strong>in parallel</strong></li>
+    </ul>
+
+    <div class="code-block" id="s7-code">
+      <span class="cm"># FGA relationship tuple — simple but powerful</span><br/>
+      <span class="kw">user</span>:<span class="val">alice</span> &nbsp;&nbsp;<span class="kw">member</span>&nbsp;&nbsp; <span class="val">org:admin</span><br/>
+      <span class="kw">org</span>:<span class="val">admin</span> &nbsp;&nbsp;<span class="kw">can_read</span> <span class="val">classification:restricted</span><br/>
+      <span class="kw">org</span>:<span class="val">standard</span> <span class="kw">can_read</span> <span class="val">classification:general</span>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 8 -->
+  <div class="slide" id="slide-8">
+    <div class="kicker">The Architecture</div>
+    <h2>How Auth0 FGA Solves It ✅</h2>
+    <div class="divider"></div>
+
+    <div class="step-row" id="s8-s1">
+      <div class="step-num">1</div>
+      <div>
+        <div class="step-text">👤 User asks a question — JWT token proves who they are</div>
+      </div>
+    </div>
+    <div class="step-row" id="s8-s2">
+      <div class="step-num">2</div>
+      <div>
+        <div class="step-text">🔍 ChromaDB retrieves the top 3 semantically similar documents</div>
+      </div>
+    </div>
+    <div class="step-row" id="s8-s3">
+      <div class="step-num" style="background:var(--accent);color:#0f1729">3</div>
+      <div>
+        <div class="step-text">🔒 <strong>FGA checks each document in parallel</strong> — allowed or denied per doc</div>
+        <div class="step-sub">This is the magic. Per-document, real-time, blazing fast.</div>
+      </div>
+    </div>
+    <div class="step-row" id="s8-s4">
+      <div class="step-num">4</div>
+      <div>
+        <div class="step-text">✅ Only <em>allowed</em> documents are sent to Gemini as context</div>
+      </div>
+    </div>
+    <div class="step-row" id="s8-s5">
+      <div class="step-num">5</div>
+      <div>
+        <div class="step-text">🤖 AI answers using only what the user is permitted to see</div>
+        <div class="step-sub">Physically incapable of leaking restricted content</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 9 -->
+  <div class="slide" id="slide-9">
+    <div class="kicker">The Demo</div>
+    <h2>What We Built 🏗️</h2>
+    <div class="divider"></div>
+
+    <div class="grid2">
+      <div class="card blue" id="s9-c1">
+        <div class="card-icon">🔐</div>
+        <div class="card-title">Auth0</div>
+        <div class="card-body">Authentication · JWT with role claim · Session management</div>
+      </div>
+      <div class="card accent" id="s9-c2">
+        <div class="card-icon">⚡</div>
+        <div class="card-title">FastAPI</div>
+        <div class="card-body">Backend API · Token validation · Orchestration layer</div>
+      </div>
+      <div class="card yellow" id="s9-c3">
+        <div class="card-icon">🔍</div>
+        <div class="card-title">ChromaDB + Gemini Embeddings</div>
+        <div class="card-body">Vector store · Semantic search · Top-3 retrieval</div>
+      </div>
+      <div class="card green" id="s9-c4">
+        <div class="card-icon">🤖</div>
+        <div class="card-title">Gemini 2.5 Flash</div>
+        <div class="card-body">LLM answer generation · Context-grounded · Cite sources</div>
+      </div>
+    </div>
+
+    <div class="badge-row" style="margin-top:24px">
+      <span class="pill pill-green">📄 General — everyone</span>
+      <span class="pill pill-yellow">�� Confidential — admin only</span>
+      <span class="pill pill-red">📄 Restricted — admin only</span>
+    </div>
+
+    <ul class="bullets" style="margin-top:20px;max-width:760px" id="s9-bullets">
+      <li>Same question · Two users · Two completely different answers — <strong>that's FGA</strong></li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ SLIDE 10 -->
+  <div class="slide" id="slide-10">
+    <div class="kicker">The Takeaway</div>
+    <h2>Why This Matters 🔒</h2>
+    <div class="divider"></div>
+
+    <ul class="bullets" id="s10-bullets">
+      <li>AI agents will have access to <strong>all your company data</strong> — by design
+        <span class="sub">That's the whole point of RAG. The risk comes with the power.</span>
+      </li>
+      <li>🎯 Least privilege at the <strong>document level</strong> — not the system level</li>
+      <li>⚡ Real-time revocation — remove access, it takes effect on the <em>next query</em></li>
+      <li>📋 Full audit trail — every FGA check is logged. Who asked what, when, and what they could see.</li>
+      <li>🛡️ Works with any LLM, any vector store, any framework</li>
+    </ul>
+
+    <div class="big-quote" id="s10-q" style="margin-top:36px;font-size:24px">
+      "Don't just secure who can use the AI.<br/>
+       Secure what the AI can know." 🔒
+    </div>
+  </div>
+
+</div><!-- /deck -->
+
+<script>
+  // ── Slide definitions — which elements to reveal step by step ──
+  const reveals = {
+    2: ['s2-b1','s2-a1','s2-b2','s2-a2','s2-b3',
+        ...li('s2-bullets')],
+    3: ['s3-s1','s3-s2','s3-s3','s3-s4'],
+    4: [...li('s4-bullets')],
+    5: ['s5-c1','s5-c2','s5-c3',...li('s5-bullets')],
+    6: [...li('s6-bullets')],
+    7: ['s7-q',...li('s7-bullets'),'s7-code'],
+    8: ['s8-s1','s8-s2','s8-s3','s8-s4','s8-s5'],
+    9: ['s9-c1','s9-c2','s9-c3','s9-c4',...li('s9-bullets')],
+    10:['s10-bullets',...li('s10-bullets'),'s10-q'],
+  };
+
+  function li(id) {
+    const el = document.getElementById(id);
+    if (!el) return [];
+    return Array.from(el.querySelectorAll('li')).map((_,i) => id + '_li_' + i);
+  }
+
+  // Index li elements
+  document.querySelectorAll('.bullets').forEach(ul => {
+    ul.querySelectorAll('li').forEach((li, i) => {
+      li.dataset.revealId = ul.id + '_li_' + i;
+    });
+  });
+
+  const TOTAL   = 10;
+  let current   = 1;
+  let stepIdx   = 0;   // index into reveals[current]
+
+  const slides  = id => document.getElementById('slide-' + id);
+  const bar     = document.getElementById('progress-bar');
+  const counter = document.getElementById('counter');
+
+  function showSlide(n, dir) {
+    const prev = slides(current);
+    if (prev) { prev.classList.remove('active'); prev.classList.add('exit'); }
+    setTimeout(() => { if (prev) prev.classList.remove('exit'); }, 500);
+
+    current = n;
+    stepIdx = 0;
+
+    const next = slides(current);
+    next.style.transform = dir > 0 ? 'translateX(40px)' : 'translateX(-40px)';
+    next.classList.add('active');
+    void next.offsetWidth;
+    next.style.transform = '';
+
+    // Auto-show slide 1 items (title — nothing to step through)
+    if (current === 1) {
+      bar.style.width = ((current / TOTAL) * 100) + '%';
+      counter.textContent = current + ' / ' + TOTAL;
+      return;
+    }
+
+    bar.style.width = ((current / TOTAL) * 100) + '%';
+    counter.textContent = current + ' / ' + TOTAL;
+  }
+
+  function revealNext() {
+    const steps = reveals[current];
+    if (!steps || stepIdx >= steps.length) return false;
+
+    const id = steps[stepIdx];
+    // li elements are stored by data attr
+    let el = document.getElementById(id);
+    if (!el) {
+      // find by data-reveal-id
+      el = document.querySelector(`[data-reveal-id="${id}"]`);
+    }
+    if (el) el.classList.add('show');
+    stepIdx++;
+    return true;
+  }
+
+  function next() {
+    if (revealNext()) return;
+    if (current < TOTAL) showSlide(current + 1, 1);
+  }
+
+  function prev() {
+    if (current > 1) showSlide(current - 1, -1);
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); next(); }
+    if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')                    { e.preventDefault(); prev(); }
+  });
+
+  document.getElementById('deck').addEventListener('click', next);
+
+  // Init
+  showSlide(1, 1);
+  bar.style.width = ((1 / TOTAL) * 100) + '%';
+  counter.textContent = '1 / ' + TOTAL;
+</script>
+</body>
+</html>
